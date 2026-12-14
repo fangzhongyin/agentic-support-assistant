@@ -8,6 +8,7 @@ from __future__ import annotations
 import binascii
 import json
 import os
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,8 +40,25 @@ def load_channels() -> dict[str, dict]:
     return out
 
 
-KB_DATA = load_kb()
-CHANNELS = load_channels()
+_data_lock = threading.Lock()
+_cached_fp = ""
+_KB_DATA: dict = {"chunks": [], "faq_cards": []}
+_CHANNELS: dict[str, dict] = {}
+
+
+def get_kb_and_channels() -> tuple[dict, dict[str, dict]]:
+    """按文件指纹自动热重载知识库与渠道差异配置（修改 JSON 后无需重启服务）。"""
+    global _cached_fp, _KB_DATA, _CHANNELS
+    fp = agentic_search._kb_fingerprint()
+    with _data_lock:
+        if fp != _cached_fp:
+            _KB_DATA = load_kb()
+            _CHANNELS = load_channels()
+            _cached_fp = fp
+        return _KB_DATA, _CHANNELS
+
+
+get_kb_and_channels()
 
 
 class SupportHandler(BaseHTTPRequestHandler):
@@ -67,17 +85,19 @@ class SupportHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlparse(self.path).path
         if path == "/api/health":
+            kb_data, channels = get_kb_and_channels()
             self._send_json(HTTPStatus.OK, {
                 "app": "online",
-                "kbChunks": len(KB_DATA.get("chunks") or []),
-                "faqCards": len(KB_DATA.get("faq_cards") or []),
-                "channels": len(CHANNELS),
+                "kbChunks": len(kb_data.get("chunks") or []),
+                "faqCards": len(kb_data.get("faq_cards") or []),
+                "channels": len(channels),
                 **agentic_search.health_summary(),
             })
             return
         if path == "/api/channels":
-            items = [{"id": "default", "name": "通用官方渠道（母本政策）"}]
-            for cid, c in CHANNELS.items():
+            _, channels = get_kb_and_channels()
+            items = [{"id": "default", "name": "通用官方渠道（基础政策）"}]
+            for cid, c in channels.items():
                 items.append({"id": cid, "name": c.get("name", cid)})
             self._send_json(HTTPStatus.OK, items)
             return
@@ -100,14 +120,14 @@ class SupportHandler(BaseHTTPRequestHandler):
             if not question or len(question) > 2000:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "问题为空或超过 2000 字"})
                 return
+            kb_data, channels = get_kb_and_channels()
             history = payload.get("history") if isinstance(payload.get("history"), list) else []
             cid = str(payload.get("channel") or "default").strip()
-            channel = CHANNELS.get(cid) if cid != "default" else None
-            provider = str(payload.get("llmProvider") or "").strip().lower() or None
+            channel = channels.get(cid) if cid != "default" else None
 
             try:
                 res = agentic_search.run_agentic_search(
-                    question, history, KB_DATA, channel=channel, provider=provider
+                    question, history, kb_data, channel=channel
                 )
                 rid = binascii.hexlify(os.urandom(6)).decode()
                 cache_key = res.pop("_cacheKey", "")
@@ -116,10 +136,9 @@ class SupportHandler(BaseHTTPRequestHandler):
                 res["recordId"] = rid
                 self._send_json(HTTPStatus.OK, res)
             except Exception as exc:
-                # 若未配置模型或接口不可用，返回清晰提示 + 本地关键词检索原文兜底
-                hits = agentic_search.retrieve_chunks(question, KB_DATA.get("chunks") or [], top_k=3)
+                hits = agentic_search.retrieve_chunks(question, kb_data.get("chunks") or [], top_k=3)
                 self._send_json(HTTPStatus.OK, {
-                    "answer": f"模型暂未就绪（{exc}）。\n\n以下为本地关键词检索到的相关政策原文供参考；配置 llm_config.json（或启动本地 Ollama）后即可启用完整 Agentic Search 多步查证。",
+                    "answer": f"模型暂未就绪（{exc}）。\n\n以下为本地关键词检索到的相关政策原文供参考；配置 llm_config.json（或设置 LLM_BASE_URL / LLM_MODEL 环境变量）后即可启用完整 Agentic Search 自主查证。",
                     "sources": [
                         {"id": h["id"], "documentTitle": h["documentTitle"], "article": h["article"], "text": h["text"]}
                         for h in hits
@@ -144,8 +163,9 @@ def main() -> None:
     port = int(os.environ.get("PORT", "8080"))
     host = os.environ.get("HOST", "127.0.0.1")
     srv = ThreadingHTTPServer((host, port), SupportHandler)
+    kb_data, channels = get_kb_and_channels()
     print(f"Agentic Support Assistant 已启动：http://{host}:{port}", flush=True)
-    print(f"知识库：{len(KB_DATA.get('chunks') or [])} 条政策 | {len(KB_DATA.get('faq_cards') or [])} 张规则卡 | {len(CHANNELS)} 个差异渠道", flush=True)
+    print(f"知识库：{len(kb_data.get('chunks') or [])} 条政策 | {len(kb_data.get('faq_cards') or [])} 张规则卡 | {len(channels)} 个差异渠道", flush=True)
     srv.serve_forever()
 
 

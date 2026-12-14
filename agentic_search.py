@@ -26,6 +26,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "llm_config.json"
 KB_PATH = ROOT / "data" / "kb.json"
+CHANNELS_DIR = ROOT / "data" / "channels"
 MAX_STEPS = 5
 
 _CACHE_MAX = 500
@@ -75,11 +76,20 @@ def health_summary() -> dict[str, Any]:
 
 
 def _kb_fingerprint() -> str:
+    parts = []
     try:
         st = KB_PATH.stat()
-        return f"{int(st.st_mtime)}-{st.st_size}"
+        parts.append(f"kb:{int(st.st_mtime)}-{st.st_size}")
     except OSError:
-        return "0"
+        parts.append("kb:0")
+    if CHANNELS_DIR.exists():
+        for p in sorted(CHANNELS_DIR.glob("*.json")):
+            try:
+                st = p.stat()
+                parts.append(f"{p.name}:{int(st.st_mtime)}-{st.st_size}")
+            except OSError:
+                pass
+    return ";".join(parts)
 
 
 def _normalize_question(q: str) -> str:
@@ -220,7 +230,7 @@ TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "get_channel_overrides",
-            "description": "读取当前所选子品牌/门店/渠道相对母本政策的全部差异覆盖条款。非默认母本渠道时务必调用核对。",
+            "description": "读取当前所选子品牌/门店/渠道相对基础政策的全部差异覆盖条款。非默认基础渠道时务必调用核对。",
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
@@ -240,7 +250,7 @@ SYSTEM_PROMPT = """你是专业、严谨的「Agentic 智能客服助手」，�
 2. **按问题复杂度精准检索**：
    - 简单单政策问题：1～2 次工具调用查到确切原文后立即作答；
    - 跨政策复合问题（如同时涉及退货 + 会员积分扣回 + 发票红冲）：拆解后分别检索关联政策；遇到交叉引用或费率标准表时调用 `read_section` 精读整节原文；
-   - 若系统提示当前为特定子品牌/渠道，务必调用 `get_channel_overrides` 核对差异条款，差异条款优先于母本。
+   - 若系统提示当前为特定子品牌/渠道，务必调用 `get_channel_overrides` 核对差异条款，差异条款优先于基础政策。
 3. **严守防幻觉与诚实红线**：
    - 若知识库中确实未规定某事项，必须明确回复“现行客服政策未见明确规定，建议转接人工客服确认”，绝不顺着用户诱导编造补贴、赔偿或特批规则；
    - 若用户提问存在歧义（如普通零售订单 vs 企业采购订单），先简明分两种口径说明。
@@ -301,7 +311,6 @@ def run_agentic_search(
     history: list[dict[str, Any]],
     kb_data: dict[str, Any],
     channel: dict[str, Any] | None = None,
-    provider: str | None = None,
 ) -> dict[str, Any]:
     """执行 Agentic Search 自主检索并生成带透明查证链路的客服答复。"""
     t0 = time.perf_counter()
@@ -356,9 +365,9 @@ def run_agentic_search(
                 d["count"] += 1
             lines = [f"- 《{d['title']}》（{d['version'] or '现行版'}，共 {d['count']} 条）" for d in docs.values()]
             if channel:
-                lines.append(f"\n当前渠道：{channel.get('name', cid)}（存在相对母本的差异条款，请调用 get_channel_overrides 核对）")
+                lines.append(f"\n当前渠道：{channel.get('name', cid)}（存在相对基础政策的差异条款，请调用 get_channel_overrides 核对）")
             else:
-                lines.append("\n当前口径：通用母本客服政策")
+                lines.append("\n当前口径：通用基础客服政策")
             return "\n".join(lines), len(docs), f"共 {len(docs)} 部政策"
 
         if name == "search_docs":
@@ -405,7 +414,7 @@ def run_agentic_search(
 
         if name == "get_channel_overrides":
             if not channel:
-                return "当前使用通用母本政策（无额外子品牌/渠道差异）。", 0, "通用母本口径"
+                return "当前使用通用基础政策（无额外子品牌/渠道差异）。", 0, "通用基础口径"
             return f"当前渠道差异配置（{channel.get('name', cid)}）：\n{json.dumps(channel, ensure_ascii=False, indent=2)}", 1, "已核对渠道差异"
 
         return f"未知工具：{name}", 0, "未知工具"
@@ -413,7 +422,7 @@ def run_agentic_search(
     channel_hint = (
         f"当前渠道：{channel.get('name', cid)}（存在差异条款，作答前请调用 get_channel_overrides 核对）。"
         if channel
-        else "当前渠道：通用母本客服政策。"
+        else "当前渠道：通用基础客服政策。"
     )
     messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT + "\n\n" + channel_hint}]
     for turn in (history or [])[-4:]:

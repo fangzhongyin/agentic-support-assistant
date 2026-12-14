@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""一键运行示例评测集（调用 http://127.0.0.1:8080/api/ask）。"""
+"""一键运行示例评测集（支持 API_URL 或 HOST/PORT 环境变量）。"""
 import json
+import os
 import pathlib
 import time
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent
 QS = json.loads((ROOT / "sample_questions.json").read_text(encoding="utf-8"))
-API_URL = "http://127.0.0.1:8080/api/ask"
+HOST = os.environ.get("HOST", "127.0.0.1")
+PORT = os.environ.get("PORT", "8080")
+API_URL = os.environ.get("API_URL", f"http://{HOST}:{PORT}/api/ask")
 
 for item in QS:
     t0 = time.perf_counter()
