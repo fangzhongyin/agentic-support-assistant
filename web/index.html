@@ -74,7 +74,7 @@
     </div>
     <div class="controls">
       <select id="channelSelect" title="切换渠道/子品牌差异政策"></select>
-      <button id="providerBtn" class="pill on" title="一键切换 OpenAI 兼容 API / 本地 Ollama">模型：检测中</button>
+      <span id="modelBadge" class="pill on">模型：检测中</span>
       <span id="statusText" style="font-size:12px;color:var(--muted)">连接中…</span>
     </div>
   </header>
@@ -102,7 +102,7 @@
       "如果快递在偏远地区延迟了5天，客户要求按订单金额50%赔付违约金，政策支持吗？",
       "企业大客户渠道退货时限和普通零售渠道有什么区别？"
     ];
-    let state = { provider: "openai", cloudConfigured: false, channel: "default", history: [], busy: false };
+    let state = { channel: "default", history: [], busy: false };
 
     const $ = id => document.getElementById(id);
     const esc = s => String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -112,28 +112,15 @@
         fetch("/api/health").then(r => r.json()),
         fetch("/api/channels").then(r => r.json())
       ]);
-      state.cloudConfigured = !!h.cloudApiConfigured;
-      state.provider = h.cloudApiConfigured ? "openai" : "ollama";
       $("statusText").textContent = `${h.kbChunks} 条政策 · ${h.faqCards} 张规则卡`;
-      renderProviderBtn(h);
+      $("modelBadge").textContent = h.llmConfigured ? `模型 · ${h.model}` : "未配置模型（本地检索演示）";
 
       const sel = $("channelSelect");
       sel.innerHTML = chs.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
       sel.onchange = () => { state.channel = sel.value; state.history = []; $("thread").innerHTML = ""; $("hero").style.display = "block"; };
 
-      $("providerBtn").onclick = () => {
-        state.provider = state.provider === "openai" ? "ollama" : "openai";
-        renderProviderBtn(h);
-      };
-
       $("samples").innerHTML = SAMPLES.map(q => `<button type="button" class="sample">${esc(q)}</button>`).join("");
       $("samples").querySelectorAll(".sample").forEach((btn, i) => btn.onclick = () => ask(SAMPLES[i]));
-    }
-
-    function renderProviderBtn(h) {
-      $("providerBtn").textContent = state.provider === "openai"
-        ? `API · ${h.cloudModel || "OpenAI 兼容"}${state.cloudConfigured ? "" : " (未填Key)"}`
-        : `本地 Ollama · ${h.ollamaModel || "qwen"}`;
     }
 
     async function ask(q) {
@@ -155,7 +142,7 @@
         const res = await fetch("/api/ask", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: q, history: state.history.slice(-4), channel: state.channel, llmProvider: state.provider })
+          body: JSON.stringify({ question: q, history: state.history.slice(-4), channel: state.channel })
         }).then(r => r.json());
 
         if (!res.fallback) state.history.push({ question: q, answer: res.answer });

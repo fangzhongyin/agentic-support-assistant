@@ -26,11 +26,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "llm_config.json"
 KB_PATH = ROOT / "data" / "kb.json"
-
-DEFAULT_CLOUD_BASE = "https://api.openai.com/v1"
-DEFAULT_CLOUD_MODEL = "gpt-4o-mini"
-DEFAULT_OLLAMA_BASE = "http://127.0.0.1:11434/v1"
-DEFAULT_OLLAMA_MODEL = "qwen2.5:14b"
 MAX_STEPS = 5
 
 _CACHE_MAX = 500
@@ -52,33 +47,21 @@ SYNONYMS = {
 
 
 def load_llm_config() -> dict[str, Any]:
-    """加载模型配置：环境变量优先，其次同目录 llm_config.json（绝不硬编码任何 API Key）。"""
+    """加载模型配置：环境变量优先，其次同目录 llm_config.json（不预设具体模型或接口地址）。"""
     cfg: dict[str, Any] = {}
     if CONFIG_PATH.exists():
         try:
             cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception:
             cfg = {}
+    api_base = (os.environ.get("LLM_BASE_URL") or cfg.get("api_base") or "").strip().rstrip("/")
     api_key = (os.environ.get("LLM_API_KEY") or cfg.get("api_key") or "").strip()
-    api_base = (os.environ.get("LLM_BASE_URL") or cfg.get("api_base") or DEFAULT_CLOUD_BASE).strip().rstrip("/")
-    model = (os.environ.get("LLM_MODEL") or cfg.get("model") or DEFAULT_CLOUD_MODEL).strip()
-    ollama_base = (os.environ.get("OLLAMA_BASE_URL") or cfg.get("ollama_base") or DEFAULT_OLLAMA_BASE).strip().rstrip("/")
-    ollama_model = (os.environ.get("OLLAMA_MODEL") or cfg.get("ollama_model") or DEFAULT_OLLAMA_MODEL).strip()
-    default_provider = (
-        os.environ.get("LLM_PROVIDER")
-        or cfg.get("default_provider")
-        or ("openai" if api_key else "ollama")
-    ).strip().lower()
-    if default_provider not in ("openai", "ollama"):
-        default_provider = "openai" if api_key else "ollama"
+    model = (os.environ.get("LLM_MODEL") or cfg.get("model") or "").strip()
     return {
-        "default_provider": default_provider,
-        "cloud_configured": bool(api_key),
-        "cloud_api_key": api_key,
-        "cloud_api_base": api_base,
-        "cloud_model": model,
-        "ollama_base": ollama_base,
-        "ollama_model": ollama_model,
+        "configured": bool(api_base and model),
+        "api_base": api_base,
+        "api_key": api_key,
+        "model": model,
     }
 
 
@@ -86,10 +69,8 @@ def health_summary() -> dict[str, Any]:
     cfg = load_llm_config()
     return {
         "agenticAvailable": True,
-        "cloudApiConfigured": cfg["cloud_configured"],
-        "cloudModel": cfg["cloud_model"],
-        "ollamaModel": cfg["ollama_model"],
-        "defaultProvider": cfg["default_provider"],
+        "llmConfigured": cfg["configured"],
+        "model": cfg["model"],
     }
 
 
@@ -271,24 +252,17 @@ SYSTEM_PROMPT = """你是专业、严谨的「Agentic 智能客服助手」，�
 
 def _chat_completion(
     messages: list[dict[str, Any]],
-    provider: str,
     cfg: dict[str, Any],
     tools: list[dict[str, Any]] | None = None,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
-    if provider == "openai":
-        if not cfg["cloud_configured"]:
-            raise RuntimeError("未配置 API Key：请先复制 llm_config.example.json 为 llm_config.json 并填入 api_key，或设置环境变量 LLM_API_KEY，或切换至本地 Ollama。")
-        base_url = cfg["cloud_api_base"]
-        model = cfg["cloud_model"]
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {cfg['cloud_api_key']}",
-        }
-    else:
-        base_url = cfg["ollama_base"]
-        model = cfg["ollama_model"]
-        headers = {"Content-Type": "application/json"}
+    if not cfg["configured"]:
+        raise RuntimeError("未配置模型：请先复制 llm_config.example.json 为 llm_config.json 并填写 api_base 与 model，或设置 LLM_BASE_URL / LLM_MODEL 环境变量。")
+    base_url = cfg["api_base"]
+    model = cfg["model"]
+    headers = {"Content-Type": "application/json"}
+    if cfg["api_key"]:
+        headers["Authorization"] = f"Bearer {cfg['api_key']}"
 
     payload: dict[str, Any] = {
         "model": model,
@@ -332,19 +306,15 @@ def run_agentic_search(
     """执行 Agentic Search 自主检索并生成带透明查证链路的客服答复。"""
     t0 = time.perf_counter()
     cfg = load_llm_config()
-    use_provider = (provider or cfg["default_provider"]).strip().lower()
-    if use_provider not in ("openai", "ollama"):
-        use_provider = cfg["default_provider"]
-    if use_provider == "openai" and not cfg["cloud_configured"]:
-        # 未填 API Key 时自动提示或回退 Ollama
-        raise RuntimeError("尚未配置 API Key（请配置 llm_config.json 或 LLM_API_KEY，或在页面切换为本地 Ollama）")
-    use_model = cfg["cloud_model"] if use_provider == "openai" else cfg["ollama_model"]
+    if not cfg["configured"]:
+        raise RuntimeError("尚未配置模型（请在 llm_config.json 或环境变量中填写 api_base 与 model；本地模型 api_key 可留空）")
+    use_model = cfg["model"]
 
     cid = str((channel or {}).get("id") or "default")
     cache_key = ""
     if not history:
         norm_q = _normalize_question(question)
-        cache_key = f"{_kb_fingerprint()}|{cid}|{use_provider}|{use_model}|{norm_q}"
+        cache_key = f"{_kb_fingerprint()}|{cid}|{cfg['api_base']}|{use_model}|{norm_q}"
         now = time.time()
         with _cache_lock:
             hit = _CACHE.get(cache_key)
@@ -454,7 +424,7 @@ def run_agentic_search(
 
     final_answer = ""
     for _ in range(MAX_STEPS):
-        resp = _chat_completion(messages, use_provider, cfg, tools=TOOLS_SCHEMA)
+        resp = _chat_completion(messages, cfg, tools=TOOLS_SCHEMA)
         choices = resp.get("choices") or []
         if not choices:
             raise RuntimeError("模型未返回有效响应")
@@ -497,7 +467,7 @@ def run_agentic_search(
 
     if not final_answer:
         messages.append({"role": "user", "content": "已达到最大检索步数，请立即基于目前查到的政策原文给出最终回答。"})
-        resp = _chat_completion(messages, use_provider, cfg, tools=None)
+        resp = _chat_completion(messages, cfg, tools=None)
         choices = resp.get("choices") or []
         if choices:
             final_answer = _strip_markdown((choices[0].get("message") or {}).get("content") or "")
@@ -513,7 +483,6 @@ def run_agentic_search(
         "mode": f"Agentic Search · {use_model}",
         "elapsed": elapsed,
         "agentTrace": trace,
-        "llmProvider": use_provider,
         "llmModel": use_model,
         "channel": cid,
         "cached": False,

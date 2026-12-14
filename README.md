@@ -63,32 +63,27 @@
 - Python 3.10+（零第三方依赖，无需创建复杂虚拟环境）
 - 任选其一模型后端：任意 OpenAI 兼容 API（需自备 Key），或本地 [Ollama](https://ollama.com)
 
-### 1.2 配置模型（仓库内绝不含任何 API Key）
+### 1.2 配置模型（仓库内绝不含任何 API Key，不预设默认模型）
 
-**方式 A：接入 OpenAI 兼容 API / 企业内网网关**
+任意支持 OpenAI 兼容协议（`/v1/chat/completions` + Tool Calling）的服务均可直接接入，包括云端商业 API、企业内网 vLLM/SGLang 网关或本地 Ollama：
+
 ```bash
 cp llm_config.example.json llm_config.json
-# 编辑 llm_config.json，填入你自己的 api_base、api_key、model
-```
-或直接通过环境变量注入（环境变量优先级高于配置文件）：
-```bash
-export LLM_BASE_URL="https://api.openai.com/v1"
-export LLM_API_KEY="your-api-key-here"
-export LLM_MODEL="gpt-4o-mini"
+# 编辑 llm_config.json，填入你自己的 api_base、api_key（免鉴权本地服务可留空）与 model
 ```
 
-**方式 B：纯本地离线运行（Ollama）**
+或直接通过环境变量注入（优先级高于配置文件）：
 ```bash
-ollama pull qwen2.5:14b   # 建议 14B 及以上支持稳定 Tool Calling 的模型
-export LLM_PROVIDER="ollama"
-export OLLAMA_MODEL="qwen2.5:14b"
+export LLM_BASE_URL="<你的 OpenAI 兼容接口地址>"
+export LLM_API_KEY="<你的 API Key，本地免鉴权服务可留空>"
+export LLM_MODEL="<你的模型名称>"
 ```
 
 ### 1.3 启动服务
 ```bash
 python3 server.py
 ```
-默认监听 `http://127.0.0.1:8080`（可通过 `PORT=9000 python3 server.py` 指定端口）。打开浏览器即可直接体验内置的 4 道跨政策与防幻觉示例题。
+如需自定义监听地址与端口，可通过 `HOST` / `PORT` 环境变量指定。打开浏览器访问终端打印的地址即可体验内置的 4 道跨政策与防幻觉示例题。
 
 ---
 
@@ -136,17 +131,13 @@ flowchart LR
 
 ## 3. 配置入口
 
-所有模型配置遵循 **环境变量 > 本地 `llm_config.json` > 默认值** 优先级，`llm_config.json` 已列入 `.gitignore`，不会进入版本控制：
+所有模型配置遵循 **环境变量 > 本地 `llm_config.json`** 优先级，不预设任何具体模型名；`llm_config.json` 已列入 `.gitignore`，不会进入版本控制：
 
-| 环境变量 | `llm_config.json` 字段 | 说明 | 默认值 |
-|---|---|---|---|
-| `LLM_PROVIDER` | `default_provider` | 默认后端：`openai` 或 `ollama` | 有 Key 时 `openai`，否则 `ollama` |
-| `LLM_BASE_URL` | `api_base` | OpenAI 兼容接口地址 | `https://api.openai.com/v1` |
-| `LLM_API_KEY` | `api_key` | API 密钥（**切勿提交到仓库**） | 空 |
-| `LLM_MODEL` | `model` | 兼容 API 模型名 | `gpt-4o-mini` |
-| `OLLAMA_BASE_URL` | `ollama_base` | 本地 Ollama OpenAI 兼容地址 | `http://127.0.0.1:11434/v1` |
-| `OLLAMA_MODEL` | `ollama_model` | 本地 Ollama 模型名 | `qwen2.5:14b` |
-| `PORT` / `HOST` | — | HTTP 服务监听端口与地址 | `8080` / `127.0.0.1` |
+| 环境变量 | `llm_config.json` 字段 | 说明 |
+|---|---|---|
+| `LLM_BASE_URL` | `api_base` | 任意 OpenAI 兼容接口地址（云端 API / 内网网关 / 本地模型服务） |
+| `LLM_API_KEY` | `api_key` | API 密钥（**切勿提交到仓库**；本地免鉴权模型可留空） |
+| `LLM_MODEL` | `model` | 实际调用的模型名称（需支持 Function Calling / Tool Use） |
 
 ---
 

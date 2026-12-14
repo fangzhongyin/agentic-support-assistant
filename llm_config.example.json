@@ -1,8 +1,5 @@
 {
-  "default_provider": "openai",
-  "api_base": "https://api.openai.com/v1",
+  "api_base": "",
   "api_key": "",
-  "model": "gpt-4o-mini",
-  "ollama_base": "http://127.0.0.1:11434/v1",
-  "ollama_model": "qwen2.5:14b"
+  "model": ""
 }
