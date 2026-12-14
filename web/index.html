@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Agentic Support Assistant · 智能客服助手</title>
+  <style>
+    :root {
+      --bg: #f5f7fb; --card: #ffffff; --ink: #0f172a; --ink2: #475569; --muted: #64748b;
+      --brand: #0b2f55; --brand-soft: rgba(11, 47, 85, 0.08); --line: rgba(15, 23, 42, 0.08);
+      --ok: #15803d; --warn: #b45309; --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--ink); }
+    .topbar {
+      position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.9); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: var(--brand); }
+    .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    select, .pill {
+      font-size: 12px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line);
+      background: #fff; color: var(--ink); cursor: pointer; outline: none;
+    }
+    .pill.on { background: var(--brand-soft); border-color: rgba(11,47,85,.3); color: var(--brand); font-weight: 600; }
+    .wrap { max-width: 820px; margin: 24px auto 120px; padding: 0 16px; }
+    .hero { text-align: center; padding: 32px 0 20px; }
+    .hero h1 { margin: 0 0 8px; font-size: 26px; color: var(--brand); }
+    .hero p { margin: 0; color: var(--muted); font-size: 14px; }
+    .samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 20px; }
+    .sample {
+      background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+      font-size: 13px; color: var(--ink2); cursor: pointer; transition: .15s; text-align: left;
+    }
+    .sample:hover { border-color: rgba(11,47,85,.35); color: var(--brand); transform: translateY(-1px); }
+    .turn { margin-bottom: 18px; }
+    .q-row { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+    .q-bubble { background: var(--brand); color: #fff; padding: 11px 16px; border-radius: 16px 16px 4px 16px; max-width: 82%; font-size: 14px; line-height: 1.55; }
+    .a-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: 0 2px 10px rgba(15,23,42,.03); }
+    .a-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+    .trace { background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+    .trace-title { font-size: 12px; font-weight: 600; color: var(--brand); cursor: pointer; display: flex; justify-content: space-between; }
+    .trace-list { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .trace-step { display: flex; gap: 8px; font-size: 12px; color: var(--ink2); align-items: baseline; }
+    .step-no { background: var(--brand-soft); color: var(--brand); font-weight: 700; font-size: 11px; padding: 1px 6px; border-radius: 6px; }
+    .answer { font-size: 14px; line-height: 1.75; white-space: pre-wrap; color: var(--ink); }
+    .sources { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .src-item { background: #f8fafc; border-radius: 10px; padding: 8px 10px; margin-top: 6px; font-size: 12px; color: var(--ink2); }
+    .src-item strong { color: var(--brand); }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    .dock {
+      position: fixed; left: 0; right: 0; bottom: 0; background: rgba(245,247,251,.92); backdrop-filter: blur(12px);
+      border-top: 1px solid var(--line); padding: 12px 16px;
+    }
+    .dock-in { max-width: 820px; margin: 0 auto; display: flex; gap: 10px; }
+    .dock input {
+      flex: 1; padding: 12px 16px; border-radius: 999px; border: 1px solid var(--line);
+      font-size: 14px; outline: none; background: #fff;
+    }
+    .dock input:focus { border-color: var(--brand); }
+    .dock button {
+      padding: 0 22px; border-radius: 999px; border: none; background: var(--brand); color: #fff;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .dock button:disabled { opacity: .5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>Agentic Support Assistant</span>
+      <span class="badge">Agentic Search</span>
+    </div>
+    <div class="controls">
+      <select id="channelSelect" title="切换渠道/子品牌差异政策"></select>
+      <button id="providerBtn" class="pill on" title="一键切换 OpenAI 兼容 API / 本地 Ollama">模型：检测中</button>
+      <span id="statusText" style="font-size:12px;color:var(--muted)">连接中…</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="hero" class="hero">
+      <h1>有什么客服问题可以帮您？</h1>
+      <p>基于 Agentic Search 自主检索架构 · 跨政策查全 · 整表精读 · 零幻觉拒答 · 链路全透明</p>
+      <div class="samples" id="samples"></div>
+    </section>
+    <div id="thread"></div>
+  </main>
+
+  <div class="dock">
+    <form id="askForm" class="dock-in">
+      <input id="qInput" type="text" placeholder="输入跨政策客服问题，例如：黑金会员拆封后退货怎么算运费和积分？" autocomplete="off" />
+      <button id="sendBtn" type="submit">提问</button>
+    </form>
+  </div>
+
+  <script>
+    const SAMPLES = [
+      "我是黑金会员，买了一台智能手表拆封试用后不太满意，签收第5天想退货，运费谁出？之前送的积分和开过的电子专票怎么处理？",
+      "我们公司想批量采购30套办公设备（总价4.5万元），能打几折？可以开增值税专用发票并走对公月结吗？",
+      "如果快递在偏远地区延迟了5天，客户要求按订单金额50%赔付违约金，政策支持吗？",
+      "企业大客户渠道退货时限和普通零售渠道有什么区别？"
+    ];
+    let state = { provider: "openai", cloudConfigured: false, channel: "default", history: [], busy: false };
+
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+    async function init() {
+      const [h, chs] = await Promise.all([
+        fetch("/api/health").then(r => r.json()),
+        fetch("/api/channels").then(r => r.json())
+      ]);
+      state.cloudConfigured = !!h.cloudApiConfigured;
+      state.provider = h.cloudApiConfigured ? "openai" : "ollama";
+      $("statusText").textContent = `${h.kbChunks} 条政策 · ${h.faqCards} 张规则卡`;
+      renderProviderBtn(h);
+
+      const sel = $("channelSelect");
+      sel.innerHTML = chs.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+      sel.onchange = () => { state.channel = sel.value; state.history = []; $("thread").innerHTML = ""; $("hero").style.display = "block"; };
+
+      $("providerBtn").onclick = () => {
+        state.provider = state.provider === "openai" ? "ollama" : "openai";
+        renderProviderBtn(h);
+      };
+
+      $("samples").innerHTML = SAMPLES.map(q => `<button type="button" class="sample">${esc(q)}</button>`).join("");
+      $("samples").querySelectorAll(".sample").forEach((btn, i) => btn.onclick = () => ask(SAMPLES[i]));
+    }
+
+    function renderProviderBtn(h) {
+      $("providerBtn").textContent = state.provider === "openai"
+        ? `API · ${h.cloudModel || "OpenAI 兼容"}${state.cloudConfigured ? "" : " (未填Key)"}`
+        : `本地 Ollama · ${h.ollamaModel || "qwen"}`;
+    }
+
+    async function ask(q) {
+      q = (q || "").trim();
+      if (!q || state.busy) return;
+      state.busy = true;
+      $("sendBtn").disabled = true;
+      $("hero").style.display = "none";
+      $("qInput").value = "";
+
+      const turn = document.createElement("div");
+      turn.className = "turn";
+      turn.innerHTML = `<div class="q-row"><div class="q-bubble">${esc(q)}</div></div>
+        <div class="a-card"><div class="a-head"><span>Agentic Search 正在自主查证政策条款…</span></div></div>`;
+      $("thread").appendChild(turn);
+      turn.scrollIntoView({ behavior: "smooth", block: "end" });
+
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: q, history: state.history.slice(-4), channel: state.channel, llmProvider: state.provider })
+        }).then(r => r.json());
+
+        if (!res.fallback) state.history.push({ question: q, answer: res.answer });
+        const trace = res.agentTrace || [];
+        const sources = res.sources || [];
+        const traceHtml = trace.length ? `
+          <div class="trace">
+            <div class="trace-title" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'flex':'none'">
+              <span>Agentic Search 查证链路 · 共 ${trace.length} 步</span><span>展开 / 收起</span>
+            </div>
+            <div class="trace-list">
+              ${trace.map(t => `<div class="trace-step"><span class="step-no">${t.step}</span>
+                <span><strong>${esc(t.label)}</strong>${t.query ? `「${esc(t.query)}」` : ""} · ${esc(t.summary)} (${t.elapsedMs}ms)</span></div>`).join("")}
+            </div>
+          </div>` : "";
+
+        const srcHtml = sources.length ? `
+          <div class="sources">
+            <div style="font-size:12px;font-weight:600;color:var(--brand)">引用政策依据（${sources.length} 条）</div>
+            ${sources.map((s, i) => `<div class="src-item"><strong>${i+1}. 《${esc(s.documentTitle)}》${esc(s.article)}</strong><br/>${esc(s.text)}</div>`).join("")}
+          </div>` : "";
+
+        turn.querySelector(".a-card").innerHTML = `
+          <div class="a-head">
+            <span class="badge">${esc(res.mode || "Agentic Search")}${res.cached ? " · 缓存复答" : ""}</span>
+            <span>${res.elapsed}s · ${sources.length} 条依据</span>
+          </div>
+          ${traceHtml}
+          <div class="answer">${esc(res.answer)}</div>
+          ${srcHtml}
+          ${res.recordId ? `<div class="actions"><button class="pill" onclick="markReview('${res.recordId}', this)">标记需复核（清缓存）</button></div>` : ""}
+        `;
+      } catch (e) {
+        turn.querySelector(".a-card").innerHTML = `<div class="answer">请求失败：${esc(e.message)}</div>`;
+      } finally {
+        state.busy = false;
+        $("sendBtn").disabled = false;
+      }
+    }
+
+    async function markReview(rid, btn) {
+      await fetch("/api/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId: rid }) });
+      btn.textContent = "已标记复核并清除缓存";
+      btn.disabled = true;
+    }
+
+    $("askForm").onsubmit = e => { e.preventDefault(); ask($("qInput").value); };
+    init();
+  </script>
+</body>
+</html>
