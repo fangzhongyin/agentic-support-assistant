@@ -246,3 +246,15 @@ python3 eval/run_eval.py
 ## 10. License
 
 MIT — 欢迎学习交流、二次开发与商业项目复用。
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#fangzhongyin/agentic-support-assistant&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=fangzhongyin/agentic-support-assistant&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=fangzhongyin/agentic-support-assistant&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=fangzhongyin/agentic-support-assistant&type=Date" />
+ </picture>
+</a>
